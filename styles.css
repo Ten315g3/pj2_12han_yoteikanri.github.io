@@ -188,3 +188,336 @@ body {
   background: rgba(100, 116, 139, 0.5);
   border-radius: 4px;
 }
+
+.hidden {
+  display: none !important;
+}
+
+.phone-chassis {
+  height: 100dvh;
+  min-height: 0;
+}
+
+#main-viewport {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+@media (min-width: 480px) {
+  .phone-chassis {
+    height: min(880px, calc(100dvh - 24px));
+    min-height: 0;
+  }
+}
+
+.task-empty {
+  padding: 16px 12px;
+  color: #a7f3d0;
+  border: 1px dashed #475569;
+  border-radius: 10px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.task-empty-light {
+  color: #166534;
+  border-color: #86a894;
+  background: #f0fdf4;
+}
+
+.task-archive {
+  margin-top: 12px;
+  padding: 10px;
+  background: #0f172a;
+  color: #bbf7d0;
+  border: 1px solid #475569;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.task-archive-light {
+  background: #f0fdf4;
+  color: #166534;
+  border-color: #86a894;
+}
+
+.task-archive summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.task-archive-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.task-archive-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #64748b55;
+}
+
+.task-archive-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-archive-name small {
+  display: block;
+  margin-top: 3px;
+  opacity: 0.8;
+}
+
+.task-archive-row button {
+  flex-shrink: 0;
+  padding: 5px 6px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font-size: 10px;
+}
+
+.routine-editor-list {
+  display: grid;
+  gap: 8px;
+  max-height: 34dvh;
+  overflow-y: auto;
+}
+
+.routine-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 50px 62px 26px;
+  gap: 5px;
+  align-items: center;
+}
+
+.routine-editor-row input,
+.routine-editor-row select {
+  min-width: 0;
+  width: 100%;
+  background: #020617;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  padding: 7px 4px;
+  color: #f8fafc;
+  font-size: 11px;
+}
+
+.routine-editor-row button {
+  color: #fca5a5;
+  min-height: 32px;
+}
+
+.routine-editor-row button:disabled {
+  opacity: 0.3;
+}
+
+.dungeon-screen {
+  flex: 1;
+  padding: 14px;
+  background: radial-gradient(ellipse at top, #312e81, #0f172a 60%);
+  color: #f8fafc;
+}
+
+.dungeon-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dungeon-heading .font-pixel-en {
+  font-size: 8px;
+  color: #a5b4fc;
+}
+
+.dungeon-heading h2 {
+  margin-top: 5px;
+  color: #fde68a;
+  font-weight: bold;
+  font-size: 18px;
+}
+
+.dungeon-time {
+  padding: 8px;
+  border: 2px solid #fbbf24;
+  border-radius: 8px;
+  background: #020617;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.dungeon-time small,
+.dungeon-time strong {
+  display: block;
+}
+
+.dungeon-time small {
+  color: #fde68a;
+  font-size: 9px;
+}
+
+.dungeon-time strong {
+  font-family: var(--font-en);
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.dungeon-rule {
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.8;
+  margin: 12px 0;
+}
+
+.dungeon-floor {
+  padding: 8px 10px;
+  border: 1px solid #6366f1;
+  border-radius: 8px;
+  background: #1e1b4b;
+  color: #fde68a;
+  font-size: 13px;
+}
+
+.dungeon-floor span {
+  float: right;
+  color: #a5b4fc;
+  font-size: 11px;
+}
+
+.dungeon-combatants {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.dungeon-combatants > div {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 10px;
+}
+
+.dungeon-combatants progress {
+  width: 100%;
+  height: 10px;
+  accent-color: #34d399;
+}
+
+.dungeon-combatants progress.enemy {
+  accent-color: #f87171;
+}
+
+.dungeon-board-wrap {
+  position: relative;
+}
+
+.dungeon-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rune-card {
+  aspect-ratio: 1;
+  min-height: 45px;
+  border: 3px solid #818cf8;
+  border-radius: 8px;
+  box-shadow: inset 0 -4px 0 #0006, 0 3px 0 #020617;
+  background: linear-gradient(135deg, #4338ca, #1e1b4b);
+  color: #c7d2fe;
+  font-family: var(--font-jp);
+  font-size: 26px;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.rune-card:focus-visible {
+  outline: 3px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.rune-card.is-revealed {
+  border-color: #fbbf24;
+  background: #fef3c7;
+  color: #78350f;
+}
+
+.rune-card.is-matched {
+  border-color: #166534;
+  background: #064e3b;
+  color: #6ee7b7;
+  opacity: 0.7;
+}
+
+.dungeon-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  border: 2px solid #475569;
+  border-radius: 8px;
+  background: #020617eb;
+  text-align: center;
+}
+
+.dungeon-cover strong {
+  color: #fde68a;
+  font-size: 16px;
+}
+
+.dungeon-cover span {
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.dungeon-message {
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  padding: 10px;
+  margin: 12px 0;
+  border: 2px solid #64748b;
+  border-radius: 8px;
+  background: #020617;
+  color: #e0e7ff;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.dungeon-primary {
+  width: 100%;
+  padding: 12px 8px;
+  margin-bottom: 10px;
+  border: 2px solid #92400e;
+  border-radius: 8px;
+  box-shadow: 0 3px 0 #451a03;
+  background: #fbbf24;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.dungeon-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.dungeon-actions button {
+  padding: 10px 5px;
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  background: #1e293b;
+  font-size: 11px;
+}
