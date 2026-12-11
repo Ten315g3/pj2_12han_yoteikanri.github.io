@@ -21,7 +21,7 @@ const PixelArt = {
           <!-- シャツ(水色) -->
           <rect x="4" y="8" width="8" height="4" fill="#38bdf8"/>
           <rect x="5" y="8" width="6" height="4" fill="#0284c7"/>
-          <!-- ズボン＆足（ジャンプ） -->
+          <!-- ズボン、足 -->
           <rect x="5" y="12" width="2" height="2" fill="#1e3a8a"/>
           <rect x="9" y="11" width="2" height="2" fill="#1e3a8a"/>
           <rect x="4" y="14" width="3" height="1" fill="#78350f"/>
@@ -262,13 +262,13 @@ const COMPANIONS = {
     id: 'knight',
     name: '鬼教官ナイト「クロック」',
     role: '厳格・スパルタ指揮官',
-    desc: '甘い自己申告を許さない熱血騎士。自分でできない人向け',
+    desc: '甘い自己申告を許さない熱血騎士。自分でできない人向け。',
     quotes: {
       morningOk: 'よし、定刻通りの出陣だ！この調子で準備を片付けるぞ！',
       sabaYomi: (avg) => `貴様の「あと5分」は過去統計で平均${avg}分だ！甘えを捨てて今すぐ動け！`,
       panic: '時間が押している！優先度の低いタスクを切り捨てて出発を死守しろ！',
       commuteStart: '移動時間も戦場だ！スキマ時間でミニ課題を討伐せよ！',
-      success: '見事な勝利だ！朝の遅れを努力で帳消しにし、自由時間を勝ち取ったな！'
+      success: '見事な勝利だ！準備を片付けて、ダンジョンの冒険時間を勝ち取ったな！'
     }
   },
   fairy: {
@@ -281,20 +281,20 @@ const COMPANIONS = {
       sabaYomi: (avg) => `えへへ、過去の記録だとあなたの「あと5分」は平均${avg}分みたい…！一緒に急ごうね！`,
       panic: 'ひゃ〜時間がピンチだよ！無理せずできることだけサッと済ませよう！',
       commuteStart: '移動時間だね！少しだけ課題を進めると夜にたくさん遊べるよ〜！',
-      success: 'やったぁ〜！大成功だよっ！頑張った分だけ夜の自由時間が増えたね！'
+      success: 'やったぁ〜！大成功だよっ！頑張った分だけダンジョンで遊べるね！'
     }
   },
   robo: {
     id: 'robo',
     name: '毒舌データロボ「サバヨミくん」',
     role: '冷徹・統計分析AI',
-    desc: '過去のサバ読み誤差を小数点第1位まで計算して突きつける分析ロボ。真面目向け',
+    desc: '過去のサバ読み誤差を小数点第1位まで計算して突きつける分析ロボ。真面目な人向け。',
     quotes: {
       morningOk: '誤差0分。生体反応正常。極めて稀な優等生パターンを検出しました。',
       sabaYomi: (avg) => `警告：あなたの自己申告「あと5分」の実測平均は${avg}分（乖離率+${Math.round((avg/5 - 1)*100)}%）です。`,
       panic: '遅刻確率87.4%に上昇。朝食および整髪プロセスの強制パージを推奨します。',
-      commuteStart: '移動フェーズ移行。余剰時間を自由時間資産へ変換する最適解を提示します。',
-      success: 'タスク完遂を確認。自由時間残高が加算されました。効率的なリソース運用です。'
+      commuteStart: '移動フェーズ移行。課題を達成してダンジョンの冒険時間を獲得しましょう。',
+      success: 'タスク完遂を確認。ダンジョンの冒険時間が加算されました。'
     }
   }
 };
@@ -320,9 +320,14 @@ function getDefaultState() {
     level: 1, // レベル
     exp: 0,   // 経験値
     nextLevelExp: 200,
-    freeTimeBank: 65, // 自由時間貯金（分）
+    freeTimeBank: 0, // 自由時間貯金（分）
 
     // 複数ルーティンの作成(朝用やバイト前用など)
+    dataVersion: 2,
+    taskDay: getDayKey(),
+    rewardLedger: {},
+    gameAccess: { bankMs: 0, endsAt: null, owner: null },
+    dungeon: { floor: 1, bestFloor: 1, heroHp: 100, monsterHp: 120, board: [], revealed: [], matched: [], resolveAt: null, outcome: null, message: '同じ紋章を2枚そろえて攻撃しよう。' },
     activePresetId: 'preset_morning',
     presets: [
       {
@@ -396,6 +401,8 @@ function getDefaultState() {
   };
 }
 
+const PAGE_INSTANCE_ID = makeId('page');
+let presetEditor = null;
 let state = loadState();
 let currentScreen = state.onboarded ? 'home' : 'onboarding';
 let onboardingStep = 1;
@@ -420,11 +427,9 @@ let tempOnboarding = {
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return getDefaultState();
-    const parsed = JSON.parse(raw);
-    return { ...getDefaultState(), ...parsed };
+    return normalizeState(raw ? JSON.parse(raw) : getDefaultState());
   } catch (e) {
-    return getDefaultState();
+    return normalizeState(getDefaultState());
   }
 }
 
@@ -587,6 +592,7 @@ function closeModal() {
 
 // 画面遷移
 function switchScreen(screenName) {
+  if (currentScreen === 'game' && screenName !== 'game') pauseDungeon(false);
   RetroAudio.click();
   currentScreen = screenName;
   renderApp();
@@ -696,13 +702,13 @@ function renderOnboarding() {
 
             <div>
               <div class="flex items-center justify-between mb-1.5">
-                <label class="text-xs font-bold text-amber-200">朝の準備クエスト（4つ推奨）</label>
+                <label class="text-xs font-bold text-amber-200">朝の準備クエスト（個数の上限なし）</label>
                 <button onclick="addOnboardingTask()" class="text-[11px] bg-sky-600 px-2 py-0.5 rounded text-white">+ 追加</button>
               </div>
               <div class="space-y-2 max-h-48 overflow-y-auto pr-1">
                 ${tempOnboarding.tasks.map((t, idx) => `
                   <div class="flex items-center gap-1.5 bg-slate-900 p-2 rounded border border-slate-700">
-                    <input type="text" value="${t.name}" placeholder="タスク名"
+                    <input type="text" value="${escapeHtml(t.name)}" placeholder="タスク名"
                            onchange="tempOnboarding.tasks[${idx}].name = this.value"
                            class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white">
                     <input type="number" min="1" max="60" value="${t.minutes}"
@@ -734,7 +740,7 @@ function renderOnboarding() {
       <div>
         <div class="text-center py-2">
           <h2 class="text-lg font-bold text-amber-300">📚 質問 3 / 3：移動中のミニ課題</h2>
-          <p class="text-xs text-slate-300 mt-1">スキマ時間に消化すると「帰宅後の自由時間」に変わる課題を登録！</p>
+          <p class="text-xs text-slate-300 mt-1">課題をクリアして、ダンジョンで遊べる時間を獲得しよう！</p>
         </div>
 
         <div class="bg-slate-800 p-3 rounded-xl border border-slate-700 mt-3 space-y-2">
@@ -745,7 +751,7 @@ function renderOnboarding() {
           <div class="space-y-2 max-h-56 overflow-y-auto">
             ${tempOnboarding.miniQuests.map((q, idx) => `
               <div class="flex items-center gap-1.5 bg-slate-900 p-2 rounded border border-slate-700">
-                <input type="text" value="${q.title}" placeholder="例：英単語20個"
+                <input type="text" value="${escapeHtml(q.title)}" placeholder="例：英単語20個"
                        onchange="tempOnboarding.miniQuests[${idx}].title = this.value"
                        class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white">
                 <input type="number" min="3" max="120" value="${q.minutes}"
@@ -808,9 +814,9 @@ function renderHome() {
 
           <!-- 自由時間貯金残高 -->
           <div onclick="openRewardShopModal()" class="cursor-pointer bg-amber-950/80 hover:bg-amber-900 border-2 border-amber-400 rounded-xl px-3 py-2 text-right transition">
-            <div class="text-[10px] text-amber-200">🎁 自由時間貯金</div>
-            <div class="text-lg font-bold text-amber-300 leading-tight">${state.freeTimeBank}<span class="text-xs ml-0.5">分</span></div>
-            <div class="text-[9px] text-amber-400 underline">タップでご褒美消費</div>
+            <div class="text-[10px] text-amber-200">🎮 冒険できる時間</div>
+            <div data-game-clock class="text-lg font-bold text-amber-300 leading-tight">${formatGameTime()}</div>
+            <div class="text-[9px] text-amber-400 underline">タップでダンジョンへ</div>
           </div>
         </div>
 
@@ -831,7 +837,7 @@ function renderHome() {
         <div class="flex-1 min-w-0">
           <div class="text-[10px] text-slate-400">現在の装備ルーティン：</div>
           <select onchange="changePreset(this.value)" class="w-full bg-slate-950 text-amber-300 text-xs font-bold py-1.5 px-2 rounded border border-slate-600 mt-0.5">
-            ${state.presets.map(p => `<option value="${p.id}" ${p.id === state.activePresetId ? 'selected' : ''}>${p.name}（起床${p.wakeTarget}→着${p.arriveTarget}）</option>`).join('')}
+            ${state.presets.map(p => `<option value="${p.id}" ${p.id === state.activePresetId ? 'selected' : ''}>${escapeHtml(p.name)}（起床${p.wakeTarget}→着${p.arriveTarget}）</option>`).join('')}
           </select>
         </div>
         <button onclick="openPresetManagerModal()" class="btn-retro bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-2.5 py-2 rounded-lg shrink-0">
@@ -863,7 +869,7 @@ function renderHome() {
             <div class="bg-sky-950/60 p-2 rounded-lg border border-yellow-200 text-2xl">🚃</div>
             <div>
               <div class="font-bold text-base text-white">移動中クエストを起動</div>
-              <div class="text-[11px] text-yellow-50">スキマ時間ミニ課題消化 ＆ 自由時間貯金GET</div>
+              <div class="text-[11px] text-yellow-50">スキマ時間ミニ課題消化 ＆ 冒険時間GET</div>
             </div>
           </div>
           <span class="font-pixel-en text-xs bg-slate-950/60 px-2 py-1 rounded text-yellow-300">QUEST▶</span>
@@ -877,6 +883,8 @@ function renderHome() {
 function renderBattle() {
   document.getElementById('bottom-nav').classList.remove('hidden');
   const m = calculateBattleMetrics();
+  const pendingTasks = m.preset.tasks.filter(t => !t.done && !t.sacrificed);
+  const completedCount = m.preset.tasks.filter(t => t.done).length;
   const comp = COMPANIONS[state.companionId] || COMPANIONS.knight;
 
   // HPバー
@@ -905,7 +913,7 @@ function renderBattle() {
       <div class="pixel-frame-battle rounded-2xl flex-1 flex flex-col overflow-hidden relative">
 
         <div class="bg-gradient-to-b from-orange-600 to-red-600 text-white py-2 px-3 border-b-4 border-red-900 flex items-center justify-between">
-          <span class="text-xs bg-red-950/60 px-2 py-0.5 rounded font-bold">${m.preset.name}</span>
+          <span class="text-xs bg-red-950/60 px-2 py-0.5 rounded font-bold">${escapeHtml(m.preset.name)}</span>
           <h2 class="text-base font-bold tracking-wider drop-shadow">朝前バトルモード</h2>
           <button onclick="resetBattleTasks()" class="text-[11px] bg-red-950/70 hover:bg-red-900 px-2 py-0.5 rounded border border-red-300">リセット</button>
         </div>
@@ -979,14 +987,15 @@ function renderBattle() {
         <div class="flex-1 p-2.5 flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between mb-1.5">
-              <h3 class="text-sm font-bold text-slate-900 tracking-wide">朝前ルーティンクエスト</h3>
+              <h3 class="text-sm font-bold text-slate-900 tracking-wide">残り ${pendingTasks.length}件・完了 ${completedCount}/${m.preset.tasks.length}件</h3>
               <span class="text-[11px] font-bold ${m.bufferMin < 0 ? 'text-red-600' : 'text-emerald-700'}">
                 ${m.bufferMin < 0 ? `⚠️ ${Math.abs(m.bufferMin)}分オーバー中！` : `余裕 +${m.bufferMin}分`}
               </span>
             </div>
 
+            ${pendingTasks.length === 0 ? '<div class="task-empty task-empty-light">残っている準備タスクはありません。</div>' : ''}
             <div class="grid grid-cols-2 gap-2.5">
-              ${m.preset.tasks.map((task, idx) => {
+              ${pendingTasks.map((task, idx) => {
                 const bgClass = cardColors[idx % cardColors.length];
                 const isDangerCut = !task.done && !task.sacrificed && m.bufferMin < 0 && task.priority >= 2;
                 const showAlertBadge = !task.done && !task.sacrificed && (isDangerCut || idx === 1 || idx === 2);
@@ -1008,7 +1017,7 @@ function renderBattle() {
                       </div>
                       <div class="min-w-0">
                         <div class="font-bold text-sm leading-tight truncate ${task.done || task.sacrificed ? 'line-through' : ''}">
-                          ${task.name}
+                          ${escapeHtml(task.name)}
                         </div>
                         <div class="text-[10px] font-bold mt-0.5 opacity-85">
                           ${task.sacrificed ? '💀 代償カット' : task.done ? '✅ 完了！' : `⏱ ${task.minutes}分`}
@@ -1030,6 +1039,7 @@ function renderBattle() {
                 `;
               }).join('')}
             </div>
+            ${renderRoutineCompleted(m.preset)}
           </div>
 
           <!-- ステータスバー -->
@@ -1084,7 +1094,7 @@ function renderCommute() {
           <h2 class="text-base font-bold">🚃 移動中スキマ課題クエスト</h2>
         </div>
         <div class="bg-slate-950 text-amber-300 px-2.5 py-1 rounded-lg text-xs font-bold">
-          貯金: ${state.freeTimeBank}分
+          冒険: ${formatGameTime()}
         </div>
       </div>
 
@@ -1120,8 +1130,8 @@ function renderCommute() {
           <span class="inline-block bg-amber-400 text-slate-950 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
             ⚔️ クエスト挑戦中！
           </span>
-          <h3 class="text-lg font-bold text-white">${activeQuest.title}</h3>
-          <div class="text-xs text-amber-200">クリア報酬：自由時間貯金 +${activeQuest.minutes}分 ＆ EXP +${activeQuest.exp}</div>
+          <h3 class="text-lg font-bold text-white">${escapeHtml(activeQuest.title)}</h3>
+          <div class="text-xs text-amber-200">クリア報酬：冒険 +${formatGameTime(taskGameSeconds(activeQuest.minutes) * 1000)} ＆ EXP +${activeQuest.exp}</div>
 
           <!-- カウントダウン -->
           <div class="bg-slate-950 border-2 border-sky-400 rounded-xl py-3 px-4">
@@ -1132,11 +1142,11 @@ function renderCommute() {
           </div>
 
           <div class="grid grid-cols-2 gap-2 pt-1">
-            <button onclick="toggleCommuteTimer()" class="btn-retro ${state.commuteSession.running ? 'bg-amber-500 text-slate-950' : 'bg-sky-500 text-slate-950'} py-2.5 rounded-xl font-bold text-xs">
-              ${state.commuteSession.running ? '⏸ 一時停止' : '▶ 再開'}
+            <button onclick="toggleCommuteTimer()" ${state.commuteSession.remainingSec <= 0 ? 'disabled' : ''} class="btn-retro ${state.commuteSession.running ? 'bg-amber-500 text-slate-950' : 'bg-sky-500 text-slate-950'} py-2.5 rounded-xl font-bold text-xs">
+              ${state.commuteSession.remainingSec <= 0 ? '計測終了' : state.commuteSession.running ? '⏸ 一時停止' : '▶ 再開'}
             </button>
             <button onclick="completeCommuteQuest()" class="btn-retro bg-emerald-400 hover:bg-emerald-300 text-slate-950 py-2.5 rounded-xl font-bold text-xs">
-              🎉 課題完了！(即クリア)
+              ✓ 課題が終わったら完了
             </button>
           </div>
           <button onclick="cancelCommuteQuest()" class="text-[11px] text-slate-400 underline">キャンセルして一覧へ戻る</button>
@@ -1145,12 +1155,13 @@ function renderCommute() {
         <!-- ミニ課題リスト -->
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold text-amber-200">📜 挑戦するミニ課題を選択</h3>
+            <h3 class="text-xs font-bold text-amber-200">📜 未完了 ${state.miniQuests.filter(q => !q.completedAt).length}件</h3>
             <button onclick="openAddMiniQuestModal()" class="text-[11px] bg-sky-600 hover:bg-sky-500 px-2.5 py-1 rounded text-white font-bold">+ 課題追加</button>
           </div>
 
           <div class="space-y-2">
-            ${state.miniQuests.map(q => {
+            ${state.miniQuests.every(q => q.completedAt) ? '<div class="task-empty">すべての課題が完了しました。新しい課題を追加できます。</div>' : ''}
+            ${state.miniQuests.filter(q => !q.completedAt).map(q => {
               const fits = q.minutes <= availableMin;
               return `
                 <div class="bg-slate-800 border-2 ${fits ? 'border-amber-400/80' : 'border-slate-700 opacity-75'} rounded-xl p-3 flex items-center justify-between gap-2">
@@ -1160,11 +1171,11 @@ function renderCommute() {
                     </div>
                     <div class="min-w-0">
                       <div class="flex items-center gap-1.5">
-                        <span class="font-bold text-sm text-white truncate">${q.title}</span>
+                        <span class="font-bold text-sm text-white truncate">${escapeHtml(q.title)}</span>
                         ${fits ? '<span class="text-[9px] bg-amber-400 text-slate-950 font-bold px-1.5 py-0.2 rounded shrink-0">ピッタリ!</span>' : ''}
                       </div>
                       <div class="text-[11px] text-emerald-300 mt-0.5">
-                        所要 ${q.minutes}分 → 🎁自由時間 +${q.minutes}分 / EXP +${q.exp}
+                        所要 ${q.minutes}分 → 🎮冒険 +${formatGameTime(taskGameSeconds(q.minutes) * 1000)} / EXP +${q.exp}
                       </div>
                     </div>
                   </div>
@@ -1177,6 +1188,7 @@ function renderCommute() {
           </div>
         </div>
       `}
+      ${renderCompletedMiniQuests()}
     </div>
   `;
 }
@@ -1219,13 +1231,13 @@ function renderReward() {
           <!-- クエスト達成カード -->
           <div class="bg-white/95 border-3 border-slate-900 rounded-xl p-2.5 shadow-md flex-1">
             <div class="text-xs font-bold text-slate-900 border-b border-slate-300 pb-1 mb-1.5">
-              ${r.title}
+              ${escapeHtml(r.title)}
             </div>
             <ul class="space-y-1 text-xs font-bold text-slate-800">
               ${r.completedItems.map(item => `
                 <li class="flex items-center gap-1.5">
                   <span class="inline-flex items-center justify-center w-4 h-4 bg-emerald-500 text-white rounded text-[10px]">✓</span>
-                  <span>${item}</span>
+                  <span>${escapeHtml(item)}</span>
                 </li>
               `).join('')}
             </ul>
@@ -1250,7 +1262,7 @@ function renderReward() {
             <span class="bg-red-600 border-2 border-amber-200 text-white font-pixel-en text-[9px] px-2 py-1 rotate-12 shadow">SUCCESS!</span>
           </div>
           <div class="mt-1 text-center">
-            <div class="text-lg font-bold text-slate-900 drop-shadow-sm">夕方の自由時間 獲得！</div>
+            <div class="text-lg font-bold text-slate-900 drop-shadow-sm">ダンジョンの冒険時間 獲得！</div>
             <div class="text-xs text-sky-900 font-bold">お供「${comp.quotes.success}」</div>
           </div>
         </div>
@@ -1259,15 +1271,21 @@ function renderReward() {
           <div class="bg-slate-900 border-4 border-amber-400 rounded-xl p-3 text-center text-white shadow-lg">
             <div class="text-base font-bold text-amber-300">今日の冒険 成功！</div>
             <div class="text-sm font-bold text-white mt-1">
-              獲得した自由時間：<span class="text-xl text-yellow-300">${r.gainedMinutes}分</span>
+              獲得した冒険時間：<span class="text-xl text-yellow-300">${formatGameTime((r.gainedGameSeconds || 0) * 1000)}</span>
             </div>
             <div class="text-[11px] text-emerald-300 mt-0.5">
-              経験値 +${r.gainedExp} EXP（累計自由時間貯金：${state.freeTimeBank}分）
+              経験値 +${r.gainedExp} EXP（冒険できる時間：${formatGameTime()}）
             </div>
           </div>
 
+          <button onclick="switchScreen('game')" class="w-full py-3 bg-emerald-400 text-slate-950 font-bold rounded-xl btn-retro text-sm">
+            🎮 ダンジョンで遊ぶ
+          </button>
+          <button onclick="switchScreen('commute')" class="w-full py-2 text-slate-900 text-xs font-bold underline">
+            続けて課題に取り組む
+          </button>
           <button onclick="switchScreen('home')" class="w-full py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl btn-retro text-sm">
-            🏰 ホームへ戻る（貯金を確認）
+            🏰 ホームへ戻る
           </button>
         </div>
       </div>
@@ -1336,7 +1354,7 @@ function renderStats() {
                   <div class="w-2.5 bg-red-500 rounded-t transition-all" style="height:${Math.max(4, lossH)}px" title="ロス:${item.snoozeLoss}分"></div>
                   <div class="w-2.5 bg-emerald-400 rounded-t transition-all" style="height:${Math.max(4, gainH)}px" title="消化:${item.studyGain}分"></div>
                 </div>
-                <div class="text-[10px] text-slate-400 mt-1">${item.date}</div>
+                <div class="text-[10px] text-slate-400 mt-1">${escapeHtml(item.date)}</div>
               </div>
             `;
           }).join('')}
@@ -1353,8 +1371,8 @@ function renderStats() {
           ${[...state.history].reverse().map(h => `
             <div class="bg-slate-950 p-2 rounded border border-slate-700 flex items-center justify-between text-xs">
               <div>
-                <span class="text-slate-400 mr-1.5">${h.date}</span>
-                <span class="text-white">${h.note}</span>
+                <span class="text-slate-400 mr-1.5">${escapeHtml(h.date)}</span>
+                <span class="text-white">${escapeHtml(h.note)}</span>
               </div>
               <div class="shrink-0 text-[11px] font-bold">
                 <span class="text-red-400">-${h.snoozeLoss}m</span> / <span class="text-emerald-400">+${h.studyGain}m</span>
@@ -1424,7 +1442,7 @@ function finishOnboarding() {
     tasks: tempOnboarding.tasks.map((t, i) => ({
       id: 'task_' + Date.now() + '_' + i,
       name: t.name || '準備',
-      minutes: t.minutes || 5,
+      minutes: clampMinutes(t.minutes),
       icon: t.icon || 'bag',
       priority: t.priority || 1,
       done: false,
@@ -1434,8 +1452,9 @@ function finishOnboarding() {
   state.miniQuests = tempOnboarding.miniQuests.map((q, i) => ({
     id: 'mq_' + Date.now() + '_' + i,
     title: q.title || 'ミニ課題',
-    minutes: q.minutes || 10,
-    exp: (q.minutes || 10) * 3
+    minutes: clampMinutes(q.minutes, 10, 120),
+    exp: clampMinutes(q.minutes, 10, 120) * 3,
+    completedAt: null
   }));
   state.onboarded = true;
   saveState();
@@ -1452,82 +1471,39 @@ function restartWizard() {
 
 // プリセットの切替
 function changePreset(presetId) {
+  ensureCurrentDay();
+  const preset = state.presets.find(p => p.id === presetId);
+  if (!preset) return;
   RetroAudio.click();
-  state.activePresetId = presetId;
-  state.battleSession = { wokeUpAt: null, snoozeLossMin: 0, shortenedPlanActive: false };
+  state.activePresetId = preset.id;
+  state.battleSession = preset.session;
   saveState();
   renderApp();
   showToast('ルーティン装備を切り替えました！');
 }
 
 function openPresetManagerModal() {
-  const preset = getActivePreset();
-  openModal(`
-    <div class="space-y-3">
-      <div class="flex items-center justify-between border-b border-slate-600 pb-2">
-        <h3 class="font-bold text-amber-300 text-sm">⚙️ ルーティン編集・新規追加</h3>
-        <button onclick="closeModal()" class="text-slate-400 text-sm">✕</button>
-      </div>
-
-      <div>
-        <label class="block text-[11px] text-slate-300">ルーティン名（例：バイト前用）</label>
-        <input type="text" id="edit-preset-name" value="${preset.name}" class="w-full bg-slate-950 border border-slate-600 rounded px-2 py-1.5 text-xs text-white mt-0.5">
-      </div>
-
-      <div class="grid grid-cols-3 gap-2">
-        <div>
-          <label class="block text-[10px] text-slate-300">起床目標</label>
-          <input type="time" id="edit-preset-wake" value="${preset.wakeTarget}" class="w-full bg-slate-950 border border-slate-600 rounded px-1.5 py-1 text-xs text-amber-300">
-        </div>
-        <div>
-          <label class="block text-[10px] text-slate-300">到着目標</label>
-          <input type="time" id="edit-preset-arrive" value="${preset.arriveTarget}" class="w-full bg-slate-950 border border-slate-600 rounded px-1.5 py-1 text-xs text-sky-300">
-        </div>
-        <div>
-          <label class="block text-[10px] text-slate-300">移動(分)</label>
-          <input type="number" id="edit-preset-commute" value="${preset.commuteMinutes}" class="w-full bg-slate-950 border border-slate-600 rounded px-1.5 py-1 text-xs text-emerald-300">
-        </div>
-      </div>
-
-      <div>
-        <div class="text-[11px] text-amber-200 font-bold mb-1">準備タスク（最大4〜6個）</div>
-        <div class="space-y-1.5" id="edit-preset-tasks">
-          ${preset.tasks.map((t, i) => `
-            <div class="flex items-center gap-1.5">
-              <input type="text" data-task-name="${i}" value="${t.name}" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white">
-              <input type="number" data-task-min="${i}" value="${t.minutes}" class="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-xs text-amber-300 text-right">
-              <span class="text-[10px] text-slate-400">分</span>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2 pt-2">
-        <button onclick="createNewPreset()" class="btn-retro bg-sky-600 text-white py-2 rounded-lg text-xs font-bold">
-          ＋ 新規プリセット作成
-        </button>
-        <button onclick="saveEditedPreset()" class="btn-retro bg-emerald-500 text-slate-950 py-2 rounded-lg text-xs font-bold">
-          💾 保存して閉じる
-        </button>
-      </div>
-    </div>
-  `);
+  presetEditor = JSON.parse(JSON.stringify(getActivePreset()));
+  renderPresetEditor();
 }
 
 function saveEditedPreset() {
-  const preset = getActivePreset();
-  preset.name = document.getElementById('edit-preset-name').value || preset.name;
-  preset.wakeTarget = document.getElementById('edit-preset-wake').value || preset.wakeTarget;
-  preset.arriveTarget = document.getElementById('edit-preset-arrive').value || preset.arriveTarget;
-  preset.commuteMinutes = Number(document.getElementById('edit-preset-commute').value) || 30;
-
-  preset.tasks.forEach((t, i) => {
-    const nameEl = document.querySelector(`[data-task-name="${i}"]`);
-    const minEl = document.querySelector(`[data-task-min="${i}"]`);
-    if (nameEl) t.name = nameEl.value || t.name;
-    if (minEl) t.minutes = Number(minEl.value) || 5;
+  ensureCurrentDay();
+  if (!capturePresetEditor()) return;
+  const index = state.presets.findIndex(p => p.id === presetEditor.id);
+  if (index < 0 || presetEditor.tasks.length === 0) return;
+  const current = state.presets[index];
+  presetEditor.session = current.session;
+  presetEditor.tasks.forEach(task => {
+    const progress = current.tasks.find(t => t.id === task.id);
+    task.done = Boolean(progress?.done);
+    task.sacrificed = Boolean(progress?.sacrificed);
+    task.completedAt = progress?.completedAt || null;
   });
-
+  state.presets[index] = presetEditor;
+  state.activePresetId = presetEditor.id;
+  state.battleSession = state.presets[index].session;
+  presetEditor = null;
   saveState();
   closeModal();
   renderApp();
@@ -1535,74 +1511,79 @@ function saveEditedPreset() {
 }
 
 function createNewPreset() {
-  const newId = 'preset_' + Date.now();
-  state.presets.push({
-    id: newId,
-    name: '新しい予定ルーティン',
-    wakeTarget: '09:00',
-    arriveTarget: '10:30',
-    commuteMinutes: 35,
-    tasks: [
-      { id: 'nt1_' + Date.now(), name: '身支度', minutes: 10, icon: 'face', priority: 1, done: false, sacrificed: false },
-      { id: 'nt2_' + Date.now(), name: '食事・休憩', minutes: 15, icon: 'food', priority: 3, done: false, sacrificed: false },
-      { id: 'nt3_' + Date.now(), name: '荷物チェック', minutes: 5, icon: 'bag', priority: 1, done: false, sacrificed: false },
-      { id: 'nt4_' + Date.now(), name: '家を出る', minutes: 5, icon: 'door', priority: 1, done: false, sacrificed: false }
-    ]
-  });
-  state.activePresetId = newId;
+  if (presetEditor && capturePresetEditor()) {
+    const index = state.presets.findIndex(p => p.id === presetEditor.id);
+    if (index >= 0) state.presets[index] = presetEditor;
+  }
+  const preset = {
+    id: makeId('preset'), name: '新しい予定ルーティン', wakeTarget: '09:00',
+    arriveTarget: '10:30', commuteMinutes: 35,
+    tasks: [{ id: makeId('task'), name: '新しい準備', minutes: 5, icon: 'bag', priority: 1, done: false, sacrificed: false }],
+    session: freshBattleSession()
+  };
+  state.presets.push(preset);
+  state.activePresetId = preset.id;
+  state.battleSession = preset.session;
   saveState();
-  closeModal();
   renderApp();
-  showToast('新しいルーティンセットを追加しました！', 'success');
+  openPresetManagerModal();
+  showToast('新しいルーティンを追加しました！', 'success');
 }
 
 // 朝の操作
 function recordWakeUp() {
+  ensureCurrentDay();
+  if (state.battleSession.wokeUpAt) return;
   const m = calculateBattleMetrics();
   state.battleSession.wokeUpAt = m.now.getTime();
   state.battleSession.snoozeLossMin = m.snoozeLoss;
-  saveState();
-
   if (m.snoozeLoss > 0) {
     RetroAudio.damage();
-    const avg = getAverageSabaYomi();
-    showToast(`💥 二度寝ロス <b>${m.snoozeLoss}分</b> 確定！あなたの「あと5分」は平均${avg}分です！`, 'danger');
+    showToast(`二度寝ロス ${m.snoozeLoss}分を記録しました。`, 'danger');
   } else {
     RetroAudio.completeTask();
-    gainExp(25);
-    showToast('✨ 定刻起床ボーナス！EXP +25 獲得！', 'success');
+    const reward = grantTaskReward(`wake:${state.taskDay}:${m.preset.id}`, 0, 25);
+    showToast(reward.exp ? '定刻起床！EXP +25 獲得！' : '起床を記録しました。', 'success');
   }
+  saveState();
   renderApp();
 }
 
 function toggleBattleTask(taskId) {
+  ensureCurrentDay();
   const preset = getActivePreset();
   const task = preset.tasks.find(t => t.id === taskId);
   if (!task || task.sacrificed) return;
-  task.done = !task.done;
   if (task.done) {
-    RetroAudio.completeTask();
-    gainExp(10);
-  } else {
+    task.done = false;
+    task.completedAt = null;
     RetroAudio.click();
+  } else {
+    task.done = true;
+    task.completedAt = Date.now();
+    RetroAudio.completeTask();
+    const reward = grantTaskReward(`routine:${state.taskDay}:${preset.id}:${task.id}`, taskGameSeconds(task.minutes), 10);
+    showToast(reward.seconds ? `完了！冒険時間 +${formatGameTime(reward.seconds * 1000)}` : '完了しました。このタスクの本日の報酬は獲得済みです。', 'success');
   }
   saveState();
   renderApp();
 }
 
 function sacrificeTask(taskId) {
+  ensureCurrentDay();
   const preset = getActivePreset();
   const task = preset.tasks.find(t => t.id === taskId);
-  if (!task) return;
+  if (!task || task.done || task.sacrificed) return;
   RetroAudio.damage();
   task.sacrificed = true;
   task.done = false;
   saveState();
   renderApp();
-  showToast(`💀 代償発動！「${task.name}（${task.minutes}分）」をカットして時間を捻出！`, 'danger');
+  showToast(`💀 代償発動！「${escapeHtml(task.name)}（${task.minutes}分）」をカットして時間を捻出！`, 'danger');
 }
 
 function applyShortenedPlan() {
+  ensureCurrentDay();
   const preset = getActivePreset();
   let cutCount = 0;
   preset.tasks.forEach(t => {
@@ -1618,45 +1599,52 @@ function applyShortenedPlan() {
 }
 
 function resetBattleTasks() {
+  ensureCurrentDay();
   RetroAudio.click();
   const preset = getActivePreset();
-  preset.tasks.forEach(t => { t.done = false; t.sacrificed = false; });
-  state.battleSession = { wokeUpAt: null, snoozeLossMin: 0, shortenedPlanActive: false };
+  preset.tasks.forEach(t => { t.done = false; t.sacrificed = false; t.completedAt = null; });
+  preset.session = freshBattleSession();
+  state.battleSession = preset.session;
   saveState();
   renderApp();
-  showToast('朝前バトルの状態をリセットしました');
+  showToast('準備の状態を戻しました。本日獲得済みの報酬は再加算されません。');
 }
 
 function completeDeparture() {
+  ensureCurrentDay();
   const m = calculateBattleMetrics();
+  if (m.preset.tasks.some(t => !t.done && !t.sacrificed)) {
+    showToast('残っている準備を完了するか、省略するタスクを選んでください。', 'danger');
+    return;
+  }
+  const key = `departure:${state.taskDay}:${m.preset.id}`;
+  if (state.battleSession.departedAt || state.rewardLedger[key]) {
+    switchScreen('commute');
+    return;
+  }
   const today = `${m.now.getMonth() + 1}/${m.now.getDate()}`;
   const isOnTime = m.minToArrive >= m.preset.commuteMinutes;
+  state.battleSession.departedAt = Date.now();
 
   // 履歴に二度寝ロスを記録
   state.history.push({
-    date: today,
-    snoozeLoss: m.snoozeLoss,
-    studyGain: 0,
+    date: today, snoozeLoss: m.snoozeLoss, studyGain: 0,
     declaredSnooze: m.snoozeLoss > 0 ? 5 : 0,
     note: isOnTime ? '定刻出発成功！' : `ロス${m.snoozeLoss}分から出発`
   });
-
+  const reward = grantTaskReward(key, isOnTime ? 60 : 0, isOnTime ? 40 : 0);
   if (isOnTime) {
     RetroAudio.fanfare();
-    gainExp(40);
-    state.freeTimeBank += 10;
     state.rewardData = {
       title: m.preset.name,
-      completedItems: ['起床・準備クエスト完了', '定刻通り家を出発', '遅刻モンスター撃退'],
-      gainedMinutes: 10,
-      gainedExp: 40
+      completedItems: ['準備タスクを整理', '定刻通り家を出発', '冒険時間を獲得'],
+      gainedGameSeconds: reward.seconds, gainedExp: reward.exp
     };
     saveState();
     switchScreen('reward');
   } else {
-    RetroAudio.completeTask();
     saveState();
-    showToast('🚪 出発完了！移動中クエストで朝のロスを取り返そう！', 'info');
+    showToast('出発を記録しました。移動中の課題へ進もう！');
     switchScreen('commute');
   }
 }
@@ -1670,7 +1658,12 @@ function setCommuteAvailableMin(val) {
 
 function startCommuteQuest(questId) {
   const q = state.miniQuests.find(item => item.id === questId);
-  if (!q) return;
+  if (!q || q.completedAt) return;
+  if (state.commuteSession.activeQuestId) {
+    showToast('実行中の課題を完了するか、キャンセルしてください。');
+    return;
+  }
+  pauseDungeon(false);
   RetroAudio.click();
   state.commuteSession.activeQuestId = q.id;
   state.commuteSession.totalSec = q.minutes * 60;
@@ -1682,6 +1675,9 @@ function startCommuteQuest(questId) {
 }
 
 function toggleCommuteTimer() {
+  if (!state.commuteSession.activeQuestId) return;
+  syncCommuteTimer();
+  if (state.commuteSession.remainingSec <= 0) return;
   RetroAudio.click();
   state.commuteSession.running = !state.commuteSession.running;
   state.commuteSession.lastTickMs = Date.now();
@@ -1699,31 +1695,24 @@ function cancelCommuteQuest() {
 
 function completeCommuteQuest() {
   const q = state.miniQuests.find(item => item.id === state.commuteSession.activeQuestId);
-  if (!q) return;
-
-  RetroAudio.fanfare();
-  state.freeTimeBank += q.minutes;
-  gainExp(q.exp);
-
-  const now = getSyncedNow();
-  const today = `${now.getMonth() + 1}/${now.getDate()}`;
-  state.history.push({
-    date: today,
-    snoozeLoss: 0,
-    studyGain: q.minutes,
-    declaredSnooze: 0,
-    note: `移動課題「${q.title}」達成`
-  });
-
-  state.rewardData = {
-    title: '移動中スキマクエスト',
-    completedItems: ['移動時間を活用', `「${q.title}」完了`, '自由時間貯金を獲得'],
-    gainedMinutes: q.minutes,
-    gainedExp: q.exp
-  };
-
+  if (!q || q.completedAt) return;
+  q.completedAt = Date.now();
   state.commuteSession.activeQuestId = null;
   state.commuteSession.running = false;
+  state.commuteSession.remainingSec = 0;
+  state.commuteSession.lastTickMs = null;
+  const reward = grantTaskReward(`mini:${q.id}`, taskGameSeconds(q.minutes), q.exp);
+  const now = getSyncedNow();
+  state.history.push({
+    date: `${now.getMonth() + 1}/${now.getDate()}`, snoozeLoss: 0,
+    studyGain: q.minutes, declaredSnooze: 0, note: `移動課題「${q.title}」達成`
+  });
+  state.rewardData = {
+    title: '移動中スキマクエスト',
+    completedItems: ['移動時間を活用', `「${q.title}」完了`, '冒険時間を獲得'],
+    gainedGameSeconds: reward.seconds, gainedExp: reward.exp
+  };
+  RetroAudio.fanfare();
   saveState();
   switchScreen('reward');
 }
@@ -1740,7 +1729,7 @@ function openAddMiniQuestModal() {
         <input type="text" id="new-mq-title" placeholder="例：TOEICリスニング15分" class="w-full bg-slate-950 border border-slate-600 rounded px-2.5 py-2 text-xs text-white mt-1">
       </div>
       <div>
-        <label class="block text-xs text-slate-300">所要時間（分）＝ 獲得自由時間</label>
+        <label class="block text-xs text-slate-300">所要時間（分）／5分の課題で冒険1分・1件最大10分</label>
         <input type="number" id="new-mq-min" value="15" min="3" max="120" class="w-full bg-slate-950 border border-slate-600 rounded px-2.5 py-2 text-xs text-amber-300 mt-1">
       </div>
       <button onclick="saveNewMiniQuest()" class="w-full btn-retro bg-emerald-400 text-slate-950 font-bold py-2.5 rounded-xl text-xs">
@@ -1752,67 +1741,22 @@ function openAddMiniQuestModal() {
 
 function saveNewMiniQuest() {
   const title = document.getElementById('new-mq-title').value.trim();
-  const min = Number(document.getElementById('new-mq-min').value) || 10;
-  if (!title) return;
-  state.miniQuests.push({
-    id: 'mq_' + Date.now(),
-    title,
-    minutes: min,
-    exp: min * 3
-  });
+  const min = clampMinutes(document.getElementById('new-mq-min').value, 10, 120);
+  if (!title) { showToast('課題内容を入力してください。', 'danger'); return; }
+  state.miniQuests.push({ id: makeId('mq'), title, minutes: min, exp: min * 3, completedAt: null });
   saveState();
   closeModal();
   renderApp();
-  showToast(`ミニ課題「${title}」を追加しました！`, 'success');
+  showToast(`ミニ課題「${escapeHtml(title)}」を追加しました！`, 'success');
 }
 
 // ご褒美ショップ
 function openRewardShopModal() {
-  const rewards = [
-    { name: '🎮 ゲーム・YouTube満喫タイム', cost: 30 },
-    { name: '🍰 コンビニスイーツ解禁権', cost: 20 },
-    { name: '🛌 休日の昼寝フリーパス', cost: 45 }
-  ];
-  openModal(`
-    <div class="space-y-3">
-      <div class="flex items-center justify-between border-b border-slate-600 pb-2">
-        <h3 class="font-bold text-amber-300 text-sm">🎁 自由時間ご褒美ショップ</h3>
-        <button onclick="closeModal()" class="text-slate-400">✕</button>
-      </div>
-      <div class="bg-amber-950/70 border border-amber-400 rounded-lg p-2.5 text-center">
-        <div class="text-xs text-amber-200">現在の自由時間貯金残高</div>
-        <div class="text-2xl font-bold text-amber-300">${state.freeTimeBank} 分</div>
-      </div>
-      <div class="space-y-2">
-        ${rewards.map(rw => `
-          <div class="bg-slate-900 border border-slate-700 rounded-lg p-2.5 flex items-center justify-between">
-            <div>
-              <div class="text-xs font-bold text-white">${rw.name}</div>
-              <div class="text-[11px] text-amber-300">消費：${rw.cost}分</div>
-            </div>
-            <button onclick="redeemFreeTime(${rw.cost}, '${rw.name}')"
-                    class="btn-retro ${state.freeTimeBank >= rw.cost ? 'bg-amber-400 text-slate-950' : 'bg-slate-700 text-slate-400'} px-3 py-1.5 rounded text-xs font-bold">
-              交換する
-            </button>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-  `);
+  switchScreen('game');
 }
 
-function redeemFreeTime(cost, name) {
-  if (state.freeTimeBank < cost) {
-    RetroAudio.damage();
-    showToast('自由時間貯金が足りません！移動中の課題で貯めよう！', 'danger');
-    return;
-  }
-  RetroAudio.fanfare();
-  state.freeTimeBank -= cost;
-  saveState();
-  closeModal();
-  renderApp();
-  showToast(`🎉 「${name}」を発動！堂々と自由時間を楽しもう！`, 'success');
+function redeemFreeTime() {
+  switchScreen('game');
 }
 
 // 時間調節
@@ -1897,7 +1841,7 @@ function openLevelResetModal() {
       <p class="text-xs text-slate-300 leading-relaxed">
         現在のレベル ${state.level}・経験値 ${state.exp} を、
         レベル ${defaults.level}・経験値 ${defaults.exp} に戻します。
-        ルーティン設定・履歴・自由時間貯金は保持されます。
+        ルーティン設定・履歴・冒険時間は保持されます。
       </p>
       <div class="grid grid-cols-2 gap-2">
         <button onclick="closeModal()" class="btn-retro bg-slate-700 text-slate-200 py-2.5 rounded-xl text-xs font-bold">
@@ -1932,6 +1876,8 @@ function resetHistoryData() {
 
 // リアルタイム時計
 function renderApp() {
+  ensureCurrentDay();
+  expireGameAccess();
   const viewport = document.getElementById('main-viewport');
   if (currentScreen === 'onboarding') {
     viewport.innerHTML = renderOnboarding();
@@ -1945,6 +1891,8 @@ function renderApp() {
     viewport.innerHTML = renderReward();
   } else if (currentScreen === 'stats') {
     viewport.innerHTML = renderStats();
+  } else if (currentScreen === 'game') {
+    viewport.innerHTML = renderDungeon();
   }
 
   document.querySelectorAll('.nav-btn').forEach(btn => {
@@ -1963,51 +1911,436 @@ function startRealtimeEngine() {
   setInterval(() => {
     const now = getSyncedNow();
     const sec = now.getSeconds();
+    const dayChanged = ensureCurrentDay();
+    const expired = expireGameAccess();
+    const resolved = resolveDungeonPair();
 
     // 秒が変わった瞬間だけDOMを更新
     if (sec !== lastDisplayedSecond) {
       lastDisplayedSecond = sec;
-
       const topClock = document.getElementById('top-clock');
       if (topClock) topClock.textContent = formatTimeHMS(now);
-
       const offsetInd = document.getElementById('offset-indicator');
       if (offsetInd) {
-        if (state.clockOffsetSec !== 0) {
-          offsetInd.classList.remove('hidden');
-          offsetInd.textContent = `補正${state.clockOffsetSec > 0 ? '+' : ''}${state.clockOffsetSec}s`;
-        } else {
-          offsetInd.classList.add('hidden');
-        }
+        offsetInd.classList.toggle('hidden', state.clockOffsetSec === 0);
+        offsetInd.textContent = state.clockOffsetSec ? `補正${state.clockOffsetSec > 0 ? '+' : ''}${state.clockOffsetSec}s` : '';
       }
-
       const battleBigClock = document.getElementById('battle-big-clock');
-      if (battleBigClock) {
-        battleBigClock.textContent = formatJapaneseAmPm(now);
-      }
+      if (battleBigClock) battleBigClock.textContent = formatJapaneseAmPm(now);
 
       // 移動中クエストのカウントダウン処理
-      if (state.commuteSession.running && state.commuteSession.activeQuestId) {
-        const nowMs = Date.now();
-        const elapsedSec = Math.floor((nowMs - (state.commuteSession.lastTickMs || nowMs)) / 1000);
-        if (elapsedSec >= 1) {
-          state.commuteSession.lastTickMs = nowMs;
-          state.commuteSession.remainingSec = Math.max(0, state.commuteSession.remainingSec - elapsedSec);
-          if (state.commuteSession.remainingSec === 0) {
-            completeCommuteQuest();
-            return;
-          }
-          if (currentScreen === 'commute') {
-            renderApp();
-          }
-        }
-      }
+      const commuteChanged = syncCommuteTimer();
+      if (commuteChanged && currentScreen === 'commute') renderApp();
+      document.querySelectorAll('[data-game-clock]').forEach(el => { el.textContent = formatGameTime(); });
     }
+    if (dayChanged || expired || (resolved && currentScreen === 'game')) renderApp();
   }, 100);
 }
 
 // 初期化実行
 window.onload = function () {
+  ensureCurrentDay();
+  syncCommuteTimer();
+  saveState();
   renderApp();
   startRealtimeEngine();
 };
+
+function makeId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 11)}`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function clampMinutes(value, fallback = 5, max = 720) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.min(max, Math.max(1, Math.round(number))) : fallback;
+}
+
+function getDayKey() {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function freshBattleSession() {
+  return { wokeUpAt: null, snoozeLossMin: 0, shortenedPlanActive: false, departedAt: null };
+}
+
+function normalizeState(input) {
+  const defaults = getDefaultState();
+  const data = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const result = { ...defaults, ...data };
+  result.rewardLedger = data.rewardLedger && typeof data.rewardLedger === 'object' && !Array.isArray(data.rewardLedger) ? { ...data.rewardLedger } : {};
+  result.presets = (Array.isArray(data.presets) && data.presets.length ? data.presets : defaults.presets).map(p => {
+    const preset = { ...p };
+    preset.id = String(p.id || makeId('preset'));
+    preset.tasks = (Array.isArray(p.tasks) && p.tasks.length ? p.tasks : defaults.presets[0].tasks).map(t => ({
+      ...t, id: String(t.id || makeId('task')), name: String(t.name || '準備'),
+      minutes: clampMinutes(t.minutes), priority: [1, 2, 3].includes(Number(t.priority)) ? Number(t.priority) : 1,
+      done: Boolean(t.done), sacrificed: Boolean(t.sacrificed), completedAt: t.done ? (t.completedAt || Date.now()) : null
+    }));
+    preset.session = { ...freshBattleSession(), ...(p.session || (p.id === result.activePresetId ? data.battleSession : null)) };
+    if (!data.dataVersion) {
+      preset.tasks.filter(t => t.done).forEach(t => { result.rewardLedger[`routine:${result.taskDay}:${preset.id}:${t.id}`] = { seconds: 0, exp: 0 }; });
+      if (preset.session.wokeUpAt) result.rewardLedger[`wake:${result.taskDay}:${preset.id}`] = { seconds: 0, exp: 0 };
+    }
+    return preset;
+  });
+  const active = result.presets.find(p => p.id === result.activePresetId) || result.presets[0];
+  result.activePresetId = active.id;
+  result.battleSession = active.session;
+  result.miniQuests = (Array.isArray(data.miniQuests) ? data.miniQuests : defaults.miniQuests).map(q => ({
+    ...q, id: String(q.id || makeId('mq')), title: String(q.title || 'ミニ課題'),
+    minutes: clampMinutes(q.minutes, 10, 120),
+    exp: Math.max(0, Number(q.exp) || clampMinutes(q.minutes, 10, 120) * 3), completedAt: q.completedAt || null
+  }));
+  result.commuteSession = { ...defaults.commuteSession, ...data.commuteSession };
+  if (!result.miniQuests.some(q => q.id === result.commuteSession.activeQuestId && !q.completedAt)) {
+    result.commuteSession.activeQuestId = null;
+    result.commuteSession.running = false;
+  }
+  result.history = Array.isArray(data.history) ? data.history : defaults.history;
+  result.gameAccess = { ...defaults.gameAccess, ...data.gameAccess };
+  result.gameAccess.bankMs = Math.max(0, Number(result.gameAccess.bankMs) || 0);
+  result.gameAccess.endsAt = Number(result.gameAccess.endsAt) > 0 ? Number(result.gameAccess.endsAt) : null;
+  if (result.gameAccess.endsAt) result.gameAccess.bankMs = 0;
+  result.dungeon = { ...defaults.dungeon, ...data.dungeon };
+  const board = result.dungeon.board;
+  const validBoard = Array.isArray(board) && board.length === 16 && Array.from({ length: 8 }, (_, i) => board.filter(n => n === i).length).every(n => n === 2);
+  result.dungeon.floor = Math.max(1, Math.floor(Number(result.dungeon.floor) || 1));
+  result.dungeon.bestFloor = Math.max(result.dungeon.floor, Math.floor(Number(result.dungeon.bestFloor) || 1));
+  if (!validBoard) result.dungeon = { ...defaults.dungeon, floor: result.dungeon.floor, bestFloor: result.dungeon.bestFloor };
+  else {
+    result.dungeon.matched = Array.isArray(result.dungeon.matched) ? [...new Set(result.dungeon.matched.filter(n => Number.isInteger(n) && n >= 0 && n < 16))] : [];
+    result.dungeon.revealed = Array.isArray(result.dungeon.revealed) ? [...new Set(result.dungeon.revealed.filter(n => Number.isInteger(n) && n >= 0 && n < 16 && !result.dungeon.matched.includes(n)))].slice(0, 2) : [];
+    result.dungeon.heroHp = Math.max(0, Math.min(100, Number(result.dungeon.heroHp) || 0));
+    result.dungeon.monsterHp = Math.max(0, Math.min(120, Number(result.dungeon.monsterHp) || 0));
+  }
+  result.dataVersion = 2;
+  return result;
+}
+
+function ensureCurrentDay() {
+  const today = getDayKey();
+  if (state.taskDay === today) return false;
+  state.taskDay = today;
+  state.presets.forEach(p => {
+    p.tasks.forEach(t => { t.done = false; t.sacrificed = false; t.completedAt = null; });
+    p.session = freshBattleSession();
+  });
+  state.battleSession = getActivePreset().session;
+  saveState();
+  return true;
+}
+
+function taskGameSeconds(minutes) {
+  return Math.min(600, clampMinutes(minutes) * 12);
+}
+
+function getRemainingGameMs() {
+  return state.gameAccess.endsAt ? Math.max(0, state.gameAccess.endsAt - Date.now()) : state.gameAccess.bankMs;
+}
+
+function formatGameTime(milliseconds = getRemainingGameMs()) {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function grantTaskReward(key, seconds, exp) {
+  if (Object.prototype.hasOwnProperty.call(state.rewardLedger, key)) return { seconds: 0, exp: 0 };
+  expireGameAccess();
+  state.rewardLedger[key] = { seconds, exp, earnedAt: Date.now() };
+  if (state.gameAccess.endsAt) state.gameAccess.endsAt += seconds * 1000;
+  else state.gameAccess.bankMs += seconds * 1000;
+  gainExp(exp);
+  return { seconds, exp };
+}
+
+function renderRoutineCompleted(preset) {
+  const finished = preset.tasks.filter(t => t.done || t.sacrificed);
+  if (!finished.length) return '';
+  return `<details class="task-archive task-archive-light" open>
+    <summary>完了済み・省略したタスク ${finished.length}件</summary>
+    <div class="task-archive-list">${finished.map(t => `<div class="task-archive-row">
+      <span class="task-archive-name">${t.done ? '✓ 完了' : '− 省略'}　${escapeHtml(t.name)}</span>
+      <button type="button" onclick="restoreRoutineTask('${t.id}')">未完了に戻す</button>
+    </div>`).join('')}</div>
+  </details>`;
+}
+
+function restoreRoutineTask(taskId) {
+  ensureCurrentDay();
+  const task = getActivePreset().tasks.find(t => t.id === taskId);
+  if (!task) return;
+  task.done = false;
+  task.sacrificed = false;
+  task.completedAt = null;
+  saveState();
+  renderApp();
+}
+
+function renderCompletedMiniQuests() {
+  const completed = state.miniQuests.filter(q => q.completedAt).sort((a, b) => b.completedAt - a.completedAt);
+  if (!completed.length) return '';
+  return `<details class="task-archive" open>
+    <summary>完了済みの課題 ${completed.length}件</summary>
+    <div class="task-archive-list">${completed.map(q => {
+      const date = new Date(q.completedAt);
+      return `<div class="task-archive-row">
+        <span class="task-archive-name">✓ ${escapeHtml(q.title)}<small>${date.getMonth() + 1}/${date.getDate()} ${formatTimeHM(date)} 完了</small></span>
+        <button type="button" onclick="repeatMiniQuest('${q.id}')">もう一度追加</button>
+      </div>`;
+    }).join('')}</div>
+  </details>`;
+}
+
+function repeatMiniQuest(id) {
+  const source = state.miniQuests.find(q => q.id === id && q.completedAt);
+  if (!source) return;
+  state.miniQuests.push({ ...source, id: makeId('mq'), completedAt: null });
+  saveState();
+  renderApp();
+  showToast('新しい未完了の課題として追加しました。');
+}
+
+function renderPresetEditor() {
+  if (!presetEditor) return;
+  openModal(`<div class="space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-600 pb-2">
+      <h3 class="font-bold text-amber-300 text-sm">⚙️ ルーティン編集・新規追加</h3>
+      <button type="button" onclick="closeModal()" class="text-slate-400 text-sm" aria-label="閉じる">✕</button>
+    </div>
+    <div>
+      <label for="edit-preset-name" class="block text-xs text-slate-300">ルーティン名</label>
+      <input id="edit-preset-name" value="${escapeHtml(presetEditor.name)}" class="w-full bg-slate-950 border border-slate-600 rounded px-2 py-1.5 text-xs text-white">
+    </div>
+    <div class="grid grid-cols-3 gap-2">
+      <label class="text-xs text-slate-300">起床目標<input type="time" id="edit-preset-wake" value="${escapeHtml(presetEditor.wakeTarget)}" class="w-full bg-slate-950 border border-slate-600 rounded px-1 py-1 text-amber-300"></label>
+      <label class="text-xs text-slate-300">到着目標<input type="time" id="edit-preset-arrive" value="${escapeHtml(presetEditor.arriveTarget)}" class="w-full bg-slate-950 border border-slate-600 rounded px-1 py-1 text-sky-300"></label>
+      <label class="text-xs text-slate-300">移動(分)<input type="number" min="1" max="240" id="edit-preset-commute" value="${presetEditor.commuteMinutes}" class="w-full bg-slate-950 border border-slate-600 rounded px-1 py-1 text-emerald-300"></label>
+    </div>
+    <div class="flex items-center justify-between">
+      <span class="text-xs text-amber-200">準備タスク ${presetEditor.tasks.length}件・個数の上限なし</span>
+      <button type="button" onclick="addPresetTask()" class="bg-sky-600 px-2 py-1 rounded text-xs">＋ 追加</button>
+    </div>
+    <div class="routine-editor-list">${presetEditor.tasks.map((task, i) => `<div class="routine-editor-row">
+      <input data-task-name="${i}" value="${escapeHtml(task.name)}" aria-label="タスク${i + 1}の名前" placeholder="タスク名">
+      <input type="number" min="1" max="720" data-task-min="${i}" value="${task.minutes}" aria-label="タスク${i + 1}の所要分数" title="所要時間（分）">
+      <select data-task-priority="${i}" aria-label="タスク${i + 1}の優先度">${[[1, '必須'], [2, '普通'], [3, '省略可']].map(([value, text]) => `<option value="${value}" ${Number(task.priority) === value ? 'selected' : ''}>${text}</option>`).join('')}</select>
+      <button type="button" onclick="removePresetTask(${i})" aria-label="タスク${i + 1}を削除" ${presetEditor.tasks.length <= 1 ? 'disabled' : ''}>✕</button>
+    </div>`).join('')}</div>
+    <div class="grid grid-cols-2 gap-2 pt-2">
+      <button type="button" onclick="createNewPreset()" class="btn-retro bg-sky-600 text-white py-2 rounded-lg text-xs font-bold">＋ ルーティン作成</button>
+      <button type="button" onclick="saveEditedPreset()" class="btn-retro bg-emerald-500 text-slate-950 py-2 rounded-lg text-xs font-bold">保存して閉じる</button>
+    </div>
+  </div>`);
+}
+
+function capturePresetEditor() {
+  if (!presetEditor) return false;
+  const name = document.getElementById('edit-preset-name');
+  if (!name) return false;
+  presetEditor.name = name.value.trim() || '新しいルーティン';
+  presetEditor.wakeTarget = document.getElementById('edit-preset-wake').value || presetEditor.wakeTarget;
+  presetEditor.arriveTarget = document.getElementById('edit-preset-arrive').value || presetEditor.arriveTarget;
+  presetEditor.commuteMinutes = clampMinutes(document.getElementById('edit-preset-commute').value, 30, 240);
+  presetEditor.tasks.forEach((task, i) => {
+    const nameEl = document.querySelector(`[data-task-name="${i}"]`);
+    const minEl = document.querySelector(`[data-task-min="${i}"]`);
+    const priorityEl = document.querySelector(`[data-task-priority="${i}"]`);
+    if (nameEl) task.name = nameEl.value.trim() || '準備';
+    if (minEl) task.minutes = clampMinutes(minEl.value);
+    if (priorityEl) task.priority = Number(priorityEl.value);
+  });
+  return true;
+}
+
+function addPresetTask() {
+  if (!capturePresetEditor()) return;
+  presetEditor.tasks.push({ id: makeId('task'), name: '新しい準備', minutes: 5, icon: 'bag', priority: 1, done: false, sacrificed: false });
+  renderPresetEditor();
+}
+
+function removePresetTask(index) {
+  if (!capturePresetEditor() || presetEditor.tasks.length <= 1 || !Number.isInteger(index) || index < 0 || index >= presetEditor.tasks.length) return;
+  presetEditor.tasks.splice(index, 1);
+  renderPresetEditor();
+}
+
+function syncCommuteTimer() {
+  const session = state.commuteSession;
+  if (!session.running || !session.activeQuestId) return false;
+  const now = Date.now();
+  const elapsed = Math.max(0, Math.floor((now - (session.lastTickMs || now)) / 1000));
+  if (!elapsed) return false;
+  session.lastTickMs = (session.lastTickMs || now) + elapsed * 1000;
+  session.remainingSec = Math.max(0, session.remainingSec - elapsed);
+  if (session.remainingSec === 0) {
+    session.running = false;
+    showToast('課題の設定時間になりました。終わったら「課題完了」を押してください。', 'success');
+  }
+  saveState();
+  return true;
+}
+
+function expireGameAccess() {
+  if (!state.gameAccess.endsAt || state.gameAccess.endsAt > Date.now()) return false;
+  state.gameAccess = { bankMs: 0, endsAt: null, owner: null };
+  saveState();
+  return true;
+}
+
+function isDungeonPlaying() {
+  return currentScreen === 'game' && state.gameAccess.owner === PAGE_INSTANCE_ID && state.gameAccess.endsAt > Date.now();
+}
+
+function buildDungeonBoard() {
+  const board = Array.from({ length: 16 }, (_, i) => i % 8);
+  for (let i = board.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [board[i], board[j]] = [board[j], board[i]];
+  }
+  state.dungeon = {
+    ...state.dungeon, heroHp: 100, monsterHp: 120, board,
+    revealed: [], matched: [], resolveAt: null, outcome: null,
+    message: '同じ紋章を2枚そろえて攻撃しよう。'
+  };
+}
+
+function beginDungeon() {
+  syncCommuteTimer();
+  expireGameAccess();
+  if (state.commuteSession.running) {
+    showToast('実行中の課題を完了するか、一時停止してから冒険を始めてください。');
+    return;
+  }
+  const remaining = getRemainingGameMs();
+  if (remaining <= 0) {
+    renderApp();
+    showToast('タスクをクリアすると冒険できる時間が増えます。');
+    return;
+  }
+  if (!state.dungeon.board.length) buildDungeonBoard();
+  if (!state.gameAccess.endsAt) state.gameAccess.endsAt = Date.now() + remaining;
+  state.gameAccess.bankMs = 0;
+  state.gameAccess.owner = PAGE_INSTANCE_ID;
+  currentScreen = 'game';
+  resolveDungeonPair();
+  saveState();
+  renderApp();
+}
+
+function pauseDungeon(render = true) {
+  if (state.gameAccess.owner === PAGE_INSTANCE_ID && state.gameAccess.endsAt) {
+    state.gameAccess.bankMs = getRemainingGameMs();
+    state.gameAccess.endsAt = null;
+    state.gameAccess.owner = null;
+    saveState();
+  }
+  if (render) renderApp();
+}
+
+function pickDungeonCard(index) {
+  if (expireGameAccess()) { renderApp(); return; }
+  if (!isDungeonPlaying()) return;
+  resolveDungeonPair();
+  const dungeon = state.dungeon;
+  if (dungeon.outcome || dungeon.revealed.length >= 2 || !Number.isInteger(index) || index < 0 || index >= 16 || dungeon.revealed.includes(index) || dungeon.matched.includes(index)) return;
+  dungeon.revealed.push(index);
+  RetroAudio.click();
+  if (dungeon.revealed.length === 2) {
+    const [a, b] = dungeon.revealed;
+    if (dungeon.board[a] === dungeon.board[b]) {
+      dungeon.matched.push(a, b);
+      dungeon.revealed = [];
+      dungeon.monsterHp = Math.max(0, dungeon.monsterHp - 15);
+      dungeon.message = '紋章がそろった！敵に15ダメージ。';
+      RetroAudio.completeTask();
+      if (dungeon.monsterHp === 0) {
+        dungeon.outcome = 'won';
+        dungeon.bestFloor = Math.max(dungeon.bestFloor, dungeon.floor);
+        dungeon.message = '討伐成功！次の階へ進めます。';
+        RetroAudio.fanfare();
+      }
+    } else {
+      dungeon.resolveAt = Date.now() + 700;
+      dungeon.message = '紋章が違う……敵が反撃！';
+    }
+  }
+  saveState();
+  renderApp();
+}
+
+function resolveDungeonPair() {
+  const dungeon = state.dungeon;
+  if (!isDungeonPlaying() || !dungeon.resolveAt || dungeon.resolveAt > Date.now()) return false;
+  dungeon.revealed = [];
+  dungeon.resolveAt = null;
+  dungeon.heroHp = Math.max(0, dungeon.heroHp - 15);
+  dungeon.message = dungeon.heroHp ? '15ダメージ。紋章の場所を覚えて反撃しよう。' : 'HPがなくなりました。同じ階で再挑戦できます。';
+  if (!dungeon.heroHp) dungeon.outcome = 'lost';
+  RetroAudio.damage();
+  saveState();
+  return true;
+}
+
+function nextDungeonRound() {
+  if (expireGameAccess()) { renderApp(); return; }
+  if (!isDungeonPlaying() || !state.dungeon.outcome) return;
+  if (state.dungeon.outcome === 'won') state.dungeon.floor += 1;
+  state.dungeon.bestFloor = Math.max(state.dungeon.bestFloor, state.dungeon.floor);
+  buildDungeonBoard();
+  saveState();
+  renderApp();
+}
+
+function renderDungeon() {
+  document.getElementById('bottom-nav').classList.remove('hidden');
+  const dungeon = state.dungeon;
+  const playing = isDungeonPlaying();
+  const remaining = getRemainingGameMs();
+  const elsewhere = state.gameAccess.endsAt && state.gameAccess.owner !== PAGE_INSTANCE_ID;
+  const runes = ['火', '水', '風', '土', '光', '闇', '剣', '盾'];
+  return `<div class="dungeon-screen">
+    <div class="dungeon-heading"><div><span class="font-pixel-en">RUNE DUNGEON</span><h2>紋章のダンジョン</h2></div><div class="dungeon-time"><small>冒険できる時間</small><strong data-game-clock>${formatGameTime()}</strong></div></div>
+    <p class="dungeon-rule">同じ紋章を2枚そろえて敵を攻撃。間違えるとHPが減ります。</p>
+    <div class="dungeon-floor">第 ${dungeon.floor} 階　<span>最高到達 ${dungeon.bestFloor} 階</span></div>
+    <div class="dungeon-combatants">
+      <div>${PixelArt.hero(dungeon.heroHp ? 'normal' : 'despair', 56)}<span>勇者　${dungeon.heroHp}/100 HP</span><progress max="100" value="${dungeon.heroHp}"></progress></div>
+      <div>${PixelArt.monster(dungeon.floor % 3 === 0 ? 'critical' : 'sleep', 56)}<span>守護獣　${dungeon.monsterHp}/120 HP</span><progress class="enemy" max="120" value="${dungeon.monsterHp}"></progress></div>
+    </div>
+    <div class="dungeon-board-wrap">
+      <div class="dungeon-board" aria-label="16枚の紋章カード">${Array.from({ length: 16 }, (_, i) => {
+        const matched = dungeon.matched.includes(i);
+        const revealed = playing && dungeon.revealed.includes(i);
+        return `<button type="button" class="rune-card ${matched ? 'is-matched' : revealed ? 'is-revealed' : ''}" onclick="pickDungeonCard(${i})" aria-label="カード${i + 1}${matched ? ' 完了' : revealed ? ` ${runes[dungeon.board[i]]}` : ''}" ${!playing || matched || dungeon.outcome ? 'disabled' : ''}>${matched ? '✓' : revealed ? runes[dungeon.board[i]] : '◇'}</button>`;
+      }).join('')}</div>
+      ${!playing ? `<div class="dungeon-cover"><strong>${remaining <= 0 ? '冒険時間がありません' : elsewhere ? '別の画面で冒険中' : '冒険は一時停止中'}</strong><span>${remaining <= 0 ? 'タスクをクリアして、続きを遊ぼう。' : '残り時間と戦いの状態は保存されます。'}</span></div>` : ''}
+    </div>
+    <div class="dungeon-message" role="status">${escapeHtml(dungeon.message)}</div>
+    ${playing && dungeon.outcome ? `<button type="button" onclick="nextDungeonRound()" class="dungeon-primary">${dungeon.outcome === 'won' ? '次の階へ進む' : 'この階で再挑戦する'}</button>` : ''}
+    ${remaining > 0 ? `<button type="button" onclick="${playing ? 'pauseDungeon()' : 'beginDungeon()'}" class="dungeon-primary">${playing ? '一時停止する' : elsewhere ? 'この画面で続きを遊ぶ' : '冒険を始める'}</button>` : ''}
+    <div class="dungeon-actions"><button type="button" onclick="switchScreen('battle')">準備タスクへ</button><button type="button" onclick="switchScreen('commute')">移動中の課題へ</button></div>
+    <p class="dungeon-rule">タスク5分につき冒険1分（1件最大10分）。時間切れになると操作できなくなります。中断すると残り時間を保持し、ほかのタブに移った間も冒険中の時間は進みます。</p>
+  </div>`;
+}
+
+window.addEventListener('storage', event => {
+  if (event.key !== STORAGE_KEY) return;
+  try {
+    state = normalizeState(event.newValue ? JSON.parse(event.newValue) : getDefaultState());
+    ensureCurrentDay();
+    renderApp();
+  } catch (e) {}
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  ensureCurrentDay();
+  syncCommuteTimer();
+  expireGameAccess();
+  resolveDungeonPair();
+  renderApp();
+});
