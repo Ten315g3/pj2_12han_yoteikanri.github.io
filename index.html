@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>サバ読みバスターズ - ChronoQuest RPG</title>
+  <!-- フォント -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="phone-chassis" id="app-root">
+  <!-- リアル時刻同期表示 -->
+  <header class="bg-slate-950 text-white px-3.5 py-2 flex items-center justify-between border-b-2 border-slate-800 shrink-0 z-30">
+    <div class="flex items-center gap-2">
+      <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" title="システム時刻同期中"></span>
+      <span id="top-clock" class="font-pixel-en text-xs tracking-wider text-amber-300">00:00:00</span>
+      <span id="offset-indicator" class="hidden text-[10px] bg-slate-800 text-sky-300 px-1.5 py-0.5 rounded border border-slate-700"></span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button onclick="toggleSound()" id="sound-toggle-btn" class="text-xs bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded border border-slate-600 flex items-center gap-1" title="効果音切替">
+        <span id="sound-icon">🔊</span>
+      </button>
+      <button onclick="openClockSyncModal()" class="text-[11px] bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded border border-slate-600 text-slate-200" title="時刻の秒ズレ微調整">
+        ⏱時刻補正
+      </button>
+    </div>
+  </header>
+
+  <main id="main-viewport" class="flex-1 overflow-y-auto scroll-area relative flex flex-col">
+    <!-- JSで描画 -->
+  </main>
+
+  <nav id="bottom-nav" class="bg-slate-950 border-t-2 border-slate-800 grid grid-cols-4 text-center shrink-0 z-30">
+    <button onclick="switchScreen('home')" data-nav="home" class="nav-btn py-2.5 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white">
+      <span class="text-base">🏰</span>
+      <span class="text-[11px]">ホーム</span>
+    </button>
+    <button onclick="switchScreen('battle')" data-nav="battle" class="nav-btn py-2.5 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white">
+      <span class="text-base">⚔️</span>
+      <span class="text-[11px]">朝バトル</span>
+    </button>
+    <button onclick="switchScreen('commute')" data-nav="commute" class="nav-btn py-2.5 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white">
+      <span class="text-base">🚃</span>
+      <span class="text-[11px]">移動課題</span>
+    </button>
+    <button onclick="switchScreen('stats')" data-nav="stats" class="nav-btn py-2.5 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white">
+      <span class="text-base">📊</span>
+      <span class="text-[11px]">戦績・設定</span>
+    </button>
+  </nav>
+
+  <div id="toast-container" class="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-[390px] flex flex-col gap-2"></div>
+
+  <div id="modal-backdrop" class="hidden fixed inset-0 bg-black/75 z-40 flex items-center justify-center p-4">
+    <div id="modal-box" class="w-full max-w-[400px] rpg-box rounded-xl p-4 max-h-[85dvh] overflow-y-auto scroll-area">
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
